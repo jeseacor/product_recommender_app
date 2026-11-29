@@ -1000,40 +1000,41 @@ metric_one, metric_two = st.columns(2)
 metric_one.metric("Inventory rows", f"{inventory_rows:,}")
 metric_two.metric("Inventory file updated", inventory_timestamp)
 
-st.divider()
+##st.divider()
+##st.subheader("Customer enquiry")
 
-st.subheader("Customer enquiry")
+with st.expander("Customer enquiry", expanded=True):
 
-enq_col1, enq_col2 = st.columns([2, 2], vertical_alignment="center")
+    enq_col1, enq_col2 = st.columns([2, 2], vertical_alignment='center')
 
-with enq_col1:
-    customer_template_bytes = generate_customer_enquiry_template()
+    with enq_col1:
+        customer_template_bytes = generate_customer_enquiry_template()
 
-    st.download_button(
-        "Generate and download customer enquiry template",
-        data=customer_template_bytes,
-        file_name="customer_enquiry_template.xlsx",
-        mime=(
-            "application/vnd.openxmlformats-officedocument."
-            "spreadsheetml.sheet"
-        ),
-        use_container_width=True,
-        help=(
-            "Generate a new Excel workbook containing the standard customer "
-            "enquiry columns and instructions."
-        ),
-    )
+        st.download_button(
+            "Generate and download customer enquiry template",
+            data=customer_template_bytes,
+            file_name="customer_enquiry_template.xlsx",
+            mime=(
+                "application/vnd.openxmlformats-officedocument."
+                "spreadsheetml.sheet"
+            ),
+            use_container_width=True,
+            help=(
+                "Generate a new Excel workbook containing the standard customer "
+                "enquiry columns and instructions."
+            ),
+        )
 
-with enq_col2:
-    customer_file = st.file_uploader(
-        "Customer enquiry workbook",
-        type=["xlsx"],
-        help=(
-            "The workbook must contain a Description column. PartNumber, "
-            "CustomerPrice, and PriceBasis are optional."
-        ),
-        on_change=clear_previous_results,
-    )
+    with enq_col2:
+        customer_file = st.file_uploader(
+            "Customer enquiry workbook",
+            type=["xlsx"],
+            help=(
+                "The workbook must contain a Description column. PartNumber, "
+                "CustomerPrice, and PriceBasis are optional."
+            ),
+            on_change=clear_previous_results,
+        )
 
 
 with st.expander("Search options", expanded=False):
