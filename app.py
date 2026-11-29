@@ -1036,7 +1036,7 @@ with enq_col2:
     )
 
 
-with st.expander("Search settings", expanded=False):
+with st.expander("Search options", expanded=False):
 
     in_stock_only = st.checkbox(
         "Only recommend products currently in stock",
