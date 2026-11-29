@@ -98,7 +98,6 @@ OUTPUT_INVENTORY_COLUMNS = [
     "Supplier",
     "SupPart",
     "Unit",
-    "CostEx",
     "ListPriceEx",
     "ListPriceInc",
     "OnHandQty",
@@ -734,7 +733,7 @@ def run_recommendation(
     settings.validate()
 
     customer_df = pd.read_excel(customer_file)
-    inventory_df = pd.read_excel(inventory_file)
+    inventory_df = pd.read_parquet(inventory_file)
 
     validate_columns(
         customer_df,

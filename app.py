@@ -22,7 +22,7 @@ from main_runtime_parameters import (
 
 
 APP_TITLE = "OPD Product Recommendation Tool"
-INVENTORY_FILE = Path("data") / "inventory" / "inventory.xlsx"
+INVENTORY_FILE = Path("data") / "inventory" / "rpt_reco_inventory.parquet"
 
 
 st.set_page_config(
@@ -435,7 +435,7 @@ def load_inventory_summary(
 ) -> tuple[list[str], int, set[str]]:
     """Load supplier choices, row count, and normalized part numbers."""
     del modified_time  # Used only to invalidate the Streamlit cache.
-    inventory_df = pd.read_excel(inventory_path)
+    inventory_df = pd.read_parquet(inventory_path)
     suppliers = get_available_suppliers(inventory_df)
 
     inventory_part_numbers: set[str] = set()
@@ -1339,11 +1339,21 @@ if "recommendation_bytes" in st.session_state:
 
         result_preview = preview_df[preview_columns]
 
-        styled_preview = result_preview.style.set_properties(
-            **{
-                "background-color": "#FFFFFF",
-                "color": "#333333",
-            }
+        styled_preview = (
+            result_preview.style
+            .format(
+                {
+                    "Score": "{:.1f}",
+                    "Inventory_ListPriceEx": "${:,.2f}",
+                    "Inventory_OnHandQty": "{:,.0f}",
+                }
+            )
+            .set_properties(
+                **{
+                    "background-color": "#FFFFFF",
+                    "color": "#333333",
+                }
+            )
         )
 
         st.dataframe(
