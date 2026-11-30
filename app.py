@@ -1123,7 +1123,7 @@ with st.expander("Search options", expanded=False):
 
     in_stock_only = st.checkbox(
         "Only recommend products currently in stock",
-        value=True,
+        value=False,
         help=(
             "When selected, only inventory rows with OnHandQty greater than zero "
             "are searched."
@@ -1206,7 +1206,7 @@ with st.expander("Search options", expanded=False):
         top_n = st.selectbox(
             "Maximum recommendations per product",
             options=[1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-            index=2,
+            index=0,
             on_change=clear_previous_results,
         )
 
@@ -1488,8 +1488,6 @@ if "recommendation_bytes" in st.session_state:
             column
             for column in [
                 "Customer_Description",
-                "Rank",
-                "Score",
                 "Inventory_Product",
                 "Inventory_Description",
                 "Inventory_Supplier",
@@ -1497,6 +1495,8 @@ if "recommendation_bytes" in st.session_state:
                 "Inventory_Unit",
                 "Inventory_ListPriceEx",
                 "Inventory_OnHandQty",
+                "Rank",
+                "Score",                
                 "MatchType"
             ]
             if column in preview_df.columns

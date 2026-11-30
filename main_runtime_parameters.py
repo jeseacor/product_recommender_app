@@ -14,11 +14,11 @@ from rapidfuzz import fuzz, process
 # Matching settings
 # -------------------------------------------------------------------------
 
-TOP_N = 3
+TOP_N = 1
 
 # Less strict than the earlier word-pair version, while still filtering out
 # weak description matches.
-MIN_DESCRIPTION_SCORE = 50
+MIN_DESCRIPTION_SCORE = 30
 MIN_PART_SCORE = 90
 
 # The original fuzzy score remains the main description signal.
@@ -1180,6 +1180,36 @@ def run_recommendation(
     os.makedirs(output_directory, exist_ok=True)
 
     output_df = pd.DataFrame(rows)
+
+    output_columns = [
+        "Customer_Description",
+        "Customer_PartNumber",
+        "Customer_CustomerPrice",
+        #"Customer_PriceBasis",
+        "Inventory_Product",
+        #"Inventory_Group",
+        "Inventory_Description",
+        "Inventory_Supplier",
+        "Inventory_SupPart",
+        "Inventory_Unit",
+        "Inventory_Brand",
+        "Inventory_ListPriceEx",
+        "Inventory_ListPriceInc",
+        "Inventory_OnHandQty",
+        "PriceDifference",
+        "PriceDifferencePercent",        
+        "Rank",
+        "Score",
+        "MatchType",        
+        "PriceBasisApplied",
+        "PriceComparedAgainst",
+        "InventoryComparisonPrice",
+    ]
+
+    output_df = output_df[
+        [column for column in output_columns if column in output_df.columns]
+    ]
+
     output_df.to_excel(
         output_path,
         index=False,
