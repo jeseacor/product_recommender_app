@@ -16,6 +16,7 @@ from main_runtime_parameters import (
     MIN_DESCRIPTION_SCORE,
     RecommendationSettings,
     get_available_suppliers,
+    get_available_brands,
     normalize_part_number,
     run_recommendation,
 )
@@ -432,11 +433,12 @@ def generate_customer_enquiry_template() -> bytes:
 def load_inventory_summary(
     inventory_path: str,
     modified_time: float,
-) -> tuple[list[str], int, set[str]]:
-    """Load supplier choices, row count, and normalized part numbers."""
+) -> tuple[list[str], list[str], int, set[str]]:
+    """Load supplier choices, brand choices, row count, and normalized part numbers."""
     del modified_time  # Used only to invalidate the Streamlit cache.
     inventory_df = pd.read_parquet(inventory_path)
     suppliers = get_available_suppliers(inventory_df)
+    brands = get_available_brands(inventory_df)
 
     inventory_part_numbers: set[str] = set()
     if "SupPart" in inventory_df.columns:
@@ -448,7 +450,7 @@ def load_inventory_summary(
             if normalized_part
         }
 
-    return suppliers, len(inventory_df), inventory_part_numbers
+    return suppliers, brands, len(inventory_df), inventory_part_numbers
 
 
 def clear_previous_results() -> None:
@@ -546,6 +548,7 @@ def get_chat_result_columns(
             "Inventory_Product",
             "Inventory_Description",
             "Inventory_Supplier",
+            "Inventory_Brand",
             "Inventory_SupPart",
             "Inventory_Unit",
             "Inventory_ListPriceEx",
@@ -600,6 +603,7 @@ def run_chat_product_search(
 def show_product_search_assistant(
     initial_settings: RecommendationSettings,
     available_suppliers: list[str],
+    available_brands: list[str],
     inventory_part_numbers: set[str],
 ) -> None:
     """Display the local product-search assistant in a modal dialog."""
@@ -617,6 +621,15 @@ def show_product_search_assistant(
         ),
         "chat_excluded_suppliers": list(
             initial_settings.excluded_suppliers
+        ),
+        "chat_search_all_brands": (
+            not bool(initial_settings.preferred_brands)
+        ),
+        "chat_preferred_brands": list(
+            initial_settings.preferred_brands
+        ),
+        "chat_excluded_brands": list(
+            initial_settings.excluded_brands
         ),
         "chat_in_stock_only": initial_settings.in_stock_only,
         "chat_top_n": initial_settings.top_n,
@@ -660,7 +673,7 @@ def show_product_search_assistant(
             on_click=reset_chat_options_to_page_settings,
             use_container_width=True,
             help=(
-                "Reset the chatbot filters to the supplier, stock, and "
+                "Reset the chatbot filters to the supplier, brand, stock, and "
                 "maximum-result settings selected on the main page."
             ),
         )
@@ -704,6 +717,39 @@ def show_product_search_assistant(
             ),
         )
 
+
+        chat_search_all_brands = st.checkbox(
+            "Search all brands",
+            key="chat_search_all_brands",
+            help=(
+                "When selected, all brands are searched except those "
+                "listed under Brands to exclude."
+            ),
+        )
+
+        chat_preferred_brands = st.multiselect(
+            "Preferred brands",
+            options=available_brands,
+            key="chat_preferred_brands",
+            placeholder="Choose one or more brands",
+            disabled=chat_search_all_brands,
+            help=(
+                "When Search all brands is not selected, only products "
+                "from these brands are searched."
+            ),
+        )
+
+        chat_excluded_brands = st.multiselect(
+            "Brands to exclude",
+            options=available_brands,
+            key="chat_excluded_brands",
+            placeholder="Optional — choose brands to remove",
+            help=(
+                "Excluded brands are removed after the preferred-brand "
+                "scope is applied. Exclusion takes priority."
+            ),
+        )        
+
         stock_column, result_column = st.columns(2)
 
         with stock_column:
@@ -745,6 +791,12 @@ def show_product_search_assistant(
         and not chat_preferred_suppliers
     )
 
+    invalid_brand_selection = (
+        not chat_search_all_brands
+        and not chat_preferred_brands
+    )
+
+
     chat_settings = RecommendationSettings(
         preferred_suppliers=(
             ()
@@ -752,6 +804,12 @@ def show_product_search_assistant(
             else tuple(chat_preferred_suppliers)
         ),
         excluded_suppliers=tuple(chat_excluded_suppliers),
+        preferred_brands=(
+            ()
+            if chat_search_all_brands
+            else tuple(chat_preferred_brands)
+        ),
+        excluded_brands=tuple(chat_excluded_brands),
         in_stock_only=chat_in_stock_only,
         top_n=int(chat_top_n),
         min_description_score=float(
@@ -768,10 +826,25 @@ def show_product_search_assistant(
         )
     )
 
-    if chat_excluded_suppliers:
-        supplier_scope += (
-            f", {len(chat_excluded_suppliers)} excluded"
+    if chat_excluded_brands:
+        brand_scope += (
+            f", {len(chat_excluded_brands)} excluded"
         )
+
+    brand_scope = (
+        "All brands"
+        if chat_search_all_brands
+        else (
+            f"{len(chat_preferred_brands)} preferred brand"
+            f"{'s' if len(chat_preferred_brands) != 1 else ''}"
+        )
+    )
+
+    if chat_excluded_brands:
+        brand_scope += (
+            f", {len(chat_excluded_brands)} excluded"
+        )
+        
 
     stock_scope = (
         "In-stock only"
@@ -781,6 +854,7 @@ def show_product_search_assistant(
 
     st.info(
         f"Active chatbot filters — Suppliers: {supplier_scope} | "
+        f"Brands: {brand_scope} | "
         f"Stock: {stock_scope} | "
         f"Maximum results: {chat_top_n} | "
         f"Minimum description score: {chat_min_description_score}",
@@ -791,6 +865,12 @@ def show_product_search_assistant(
         st.warning(
             "Select at least one preferred supplier or enable "
             "Search all suppliers before searching."
+        )
+
+    if invalid_brand_selection:
+        st.warning(
+            "Select at least one preferred brand or enable "
+            "Search all brands before searching."
         )
 
     # The result area appears above the chat input and scrolls independently.
@@ -812,6 +892,7 @@ def show_product_search_assistant(
 
         filter_summary = (
             f"Suppliers: {supplier_scope} | "
+            f"Brands: {brand_scope} | "
             f"Stock: {stock_scope} | "
             f"Maximum results: {chat_top_n} | "
             f"Minimum description score: {chat_min_description_score}"
@@ -961,7 +1042,7 @@ with logo_col:
     st.image("assets/logo.gif", width="stretch")
 
 st.caption(
-    "Internal pilot — upload a customer enquiry, choose supplier scope, "
+    "Internal pilot — upload a customer enquiry, choose supplier / brand scope, "
     "and download the recommended inventory matches."
 )
 
@@ -982,6 +1063,7 @@ try:
     inventory_modified = INVENTORY_FILE.stat().st_mtime
     (
         available_suppliers,
+        available_brands,
         inventory_rows,
         inventory_part_numbers,
     ) = load_inventory_summary(
@@ -1083,6 +1165,40 @@ with st.expander("Search options", expanded=False):
                 on_change=clear_previous_results,
             )
 
+    all_brands = st.checkbox(
+        "Search all brands",
+        value=True,
+        on_change=clear_previous_results,
+    )
+
+    selected_brands: list[str] = []
+    excluded_brands: list[str] = []
+
+    if not all_brands:
+
+        brand_col1, brand_col2 = st.columns([2, 2], vertical_alignment="center")
+
+        with brand_col1:
+            selected_brands = st.multiselect(
+                "Preferred brands",
+                options=available_brands,
+                placeholder="Choose one or more brands",
+                help="Only products from these brands will be searched.",
+                on_change=clear_previous_results,
+            )
+
+        with brand_col2:
+            excluded_brands = st.multiselect(
+                "Brands to exclude",
+                options=available_brands,
+                placeholder="Optional — choose brands to remove",
+                help=(
+                    "Products from these brands will be removed from the search. "
+                    "Exclusion takes priority if a brand is also selected as preferred."
+                ),
+                on_change=clear_previous_results,
+            )            
+
 
     max_rec_col, min_scor_col = st.columns([2, 3], vertical_alignment="center")
 
@@ -1114,6 +1230,7 @@ with st.expander("Search options", expanded=False):
 run_disabled = (
     customer_file is None
     or (not all_suppliers and not selected_suppliers)
+    or (not all_brands and not selected_brands)
 )
 
 current_supplier_scope = (
@@ -1124,6 +1241,16 @@ current_supplier_scope = (
 if excluded_suppliers:
     current_supplier_scope += (
         f", {len(excluded_suppliers)} excluded"
+    )
+
+current_brand_scope = (
+    "All brands"
+    if all_brands
+    else f"{len(selected_brands)} included"
+)
+if excluded_brands:
+    current_brand_scope += (
+        f", {len(excluded_brands)} excluded"
     )
 
 current_stock_scope = (
@@ -1139,14 +1266,20 @@ current_search_settings = RecommendationSettings(
         else ()
     ),
     excluded_suppliers=tuple(excluded_suppliers),
+
+    preferred_brands=(
+        tuple(selected_brands)
+        if not all_brands
+        else ()
+    ),
+    excluded_brands=tuple(excluded_brands),
+
     in_stock_only=in_stock_only,
     top_n=int(top_n),
     min_description_score=float(
         min_description_score
     ),
 )
-
-
 
 
 generate_column, chat_column = st.columns([2, 1])
@@ -1181,6 +1314,17 @@ if chat_clicked:
     st.session_state["chat_excluded_suppliers"] = list(
         current_search_settings.excluded_suppliers
     )
+
+    st.session_state["chat_search_all_brands"] = (
+        not bool(current_search_settings.preferred_brands)
+    )
+    st.session_state["chat_preferred_brands"] = list(
+        current_search_settings.preferred_brands
+    )
+    st.session_state["chat_excluded_brands"] = list(
+        current_search_settings.excluded_suppliers
+    )
+
     st.session_state["chat_in_stock_only"] = (
         current_search_settings.in_stock_only
     )
@@ -1194,6 +1338,7 @@ if chat_clicked:
     show_product_search_assistant(
         current_search_settings,
         available_suppliers,
+        available_brands,
         inventory_part_numbers,
     )
 
@@ -1216,6 +1361,14 @@ if generate_clicked:
                         else ()
                     ),
                     excluded_suppliers=tuple(excluded_suppliers),
+
+                    preferred_brands=(
+                        tuple(selected_brands)
+                        if not all_brands
+                        else ()
+                    ),
+                    excluded_brands=tuple(excluded_brands),
+
                     in_stock_only=in_stock_only,
                     top_n=int(top_n),
                     min_description_score=float(
@@ -1255,6 +1408,14 @@ if generate_clicked:
                 if excluded_suppliers:
                     supplier_scope += f", {len(excluded_suppliers)} excluded"
 
+                brand_scope = (
+                    "All brands"
+                    if all_brands
+                    else f"{len(selected_brands)} included"
+                )
+                if excluded_brands:
+                    brand_scope += f", {len(excluded_brands)} excluded"
+
                 matched_recommendation_count = (
                     output_df["MatchType"]
                     .fillna("")
@@ -1272,6 +1433,7 @@ if generate_clicked:
                         matched_recommendation_count
                     ),
                     "supplier_scope": supplier_scope,
+                    "brand_scope": brand_scope,
                     "stock_scope": (
                         "In-stock only"
                         if in_stock_only
@@ -1291,11 +1453,12 @@ if "recommendation_bytes" in st.session_state:
 
     st.success("Recommendations generated successfully.")
 
-    first, second, third, fourth = st.columns(4)
+    first, second, third, fourth, fifth = st.columns(5)
     first.metric("Enquiries processed", metrics["enquiries"])
     second.metric("Recommendations produced", metrics["recommendations"])
     third.metric("Supplier scope", metrics["supplier_scope"])
-    fourth.metric("Stock scope", metrics["stock_scope"])
+    fourth.metric("Brand scope", metrics["brand_scope"])
+    fifth.metric("Stock scope", metrics["stock_scope"])
 
     st.caption(
         "Minimum description match score used for this run: "
@@ -1330,6 +1493,7 @@ if "recommendation_bytes" in st.session_state:
                 "Inventory_Product",
                 "Inventory_Description",
                 "Inventory_Supplier",
+                "Inventory_Brand",
                 "Inventory_Unit",
                 "Inventory_ListPriceEx",
                 "Inventory_OnHandQty",

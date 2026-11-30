@@ -40,6 +40,8 @@ class RecommendationSettings:
     # Normal user-facing options.
     preferred_suppliers: tuple[str, ...] = field(default_factory=tuple)
     excluded_suppliers: tuple[str, ...] = field(default_factory=tuple)
+    preferred_brands: tuple[str, ...] = field(default_factory=tuple)
+    excluded_brands: tuple[str, ...] = field(default_factory=tuple)
     in_stock_only: bool = False
     top_n: int = TOP_N
 
@@ -98,6 +100,7 @@ OUTPUT_INVENTORY_COLUMNS = [
     "Supplier",
     "SupPart",
     "Unit",
+    "Brand",
     "ListPriceEx",
     "ListPriceInc",
     "OnHandQty",
@@ -281,6 +284,17 @@ def normalize_supplier_name(value: object) -> str:
         str(value).strip().casefold(),
     )
 
+def normalize_brand(value: object) -> str:
+    """Normalize brand names for case-insensitive exact filtering."""
+    if pd.isna(value):
+        return ""
+
+    return re.sub(
+        r"\s+",
+        " ",
+        str(value).strip().casefold(),
+    )
+
 
 def get_available_suppliers(
     inventory_source: str | os.PathLike[str] | pd.DataFrame,
@@ -301,6 +315,27 @@ def get_available_suppliers(
     }
 
     return sorted(suppliers, key=str.casefold)
+
+
+def get_available_brands(
+    inventory_source: str | os.PathLike[str] | pd.DataFrame,
+) -> list[str]:
+    """Return cleaned brand names for dropdowns or parameter selection."""
+    if isinstance(inventory_source, pd.DataFrame):
+        inventory_df = inventory_source
+    else:
+        inventory_df = pd.read_excel(inventory_source)
+
+    if "Brand" not in inventory_df.columns:
+        return []
+
+    brands = {
+        str(value).strip()
+        for value in inventory_df["Brand"].dropna()
+        if str(value).strip()
+    }
+
+    return sorted(brands, key=str.casefold)
 
 
 def filter_inventory_by_suppliers(
@@ -388,6 +423,94 @@ def filter_inventory_by_suppliers(
     )
 
     return filtered_df
+
+
+def filter_inventory_by_brand(
+    inventory_df: pd.DataFrame,
+    preferred_brands: list[str],
+    excluded_brands: list[str],
+) -> pd.DataFrame:
+    """Apply optional brand inclusion and exclusion filters.
+
+    An empty preferred-brand list means all brands are initially allowed.
+    Excluded brands are then removed. Exclusion takes priority when the same
+    brand appears in both lists.
+    """
+    normalized_preferred = {
+        normalize_supplier_name(brand)
+        for brand in preferred_brands
+        if normalize_supplier_name(brand)
+    }
+    normalized_excluded = {
+        normalize_supplier_name(brand)
+        for brand in excluded_brands
+        if normalize_supplier_name(brand)
+    }
+
+    if not normalized_preferred and not normalized_excluded:
+        print(
+            f"Brand filter: not applied. "
+            f"Searching all {len(inventory_df):,} inventory rows."
+        )
+        return inventory_df.copy()
+
+    if "Brand" not in inventory_df.columns:
+        raise ValueError(
+            "Brand filters were provided, but the inventory file "
+            "does not contain a 'Brand' column."
+        )
+
+    brand_normalized = inventory_df["Brand"].map(
+        normalize_supplier_name
+    )
+
+    brand_mask = pd.Series(True, index=inventory_df.index, dtype=bool)
+
+    if normalized_preferred:
+        brand_mask &= brand_normalized.isin(normalized_preferred)
+
+    if normalized_excluded:
+        brand_mask &= ~brand_normalized.isin(normalized_excluded)
+
+    filtered_df = inventory_df.loc[brand_mask].copy()
+
+    if filtered_df.empty:
+        available_brands = sorted(
+            {
+                str(value).strip()
+                for value in inventory_df["Brand"].dropna()
+                if str(value).strip()
+            },
+            key=str.casefold,
+        )
+        available_preview = ", ".join(available_brands[:20])
+
+        raise ValueError(
+            "The brand filters returned no inventory rows. "
+            f"Included: {', '.join(preferred_brands) or 'All brands'}. "
+            f"Excluded: {', '.join(excluded_brands) or 'None'}. "
+            f"Available brand examples: {available_preview}"
+        )
+
+    include_summary = (
+        ", ".join(preferred_brands)
+        if preferred_brands
+        else "All brands"
+    )
+    exclude_summary = (
+        ", ".join(excluded_brands)
+        if excluded_brands
+        else "None"
+    )
+
+    print(
+        f"Brand filters applied: included={include_summary}; "
+        f"excluded={exclude_summary}. "
+        f"{len(filtered_df):,} of {len(inventory_df):,} inventory rows retained."
+    )
+
+    return filtered_df
+
 
 
 def filter_inventory_by_stock(
@@ -765,6 +888,13 @@ def run_recommendation(
         list(settings.preferred_suppliers),
         list(settings.excluded_suppliers),
     )
+
+    inventory_df = filter_inventory_by_brand(
+        inventory_df,
+        list(settings.preferred_brands),
+        list(settings.excluded_brands),
+    )
+
     inventory_df = filter_inventory_by_stock(
         inventory_df,
         settings.in_stock_only,
@@ -1149,6 +1279,27 @@ def build_argument_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--preferred-brand",
+        action="append",
+        default=[],
+        help=(
+            "Restrict inventory to a brand. Repeat this option for more "
+            "than one brand. Omit it to search all brands."
+        ),
+    )
+    parser.add_argument(
+        "--exclude-brand",
+        action="append",
+        default=[],
+        help=(
+            "Exclude a brand from inventory matching. Repeat this option "
+            "for more than one brand. Exclusion takes priority over inclusion."
+        ),
+    )
+
+
+
+    parser.add_argument(
         "--in-stock-only",
         action="store_true",
         help=(
@@ -1208,6 +1359,8 @@ def settings_from_arguments(
     return RecommendationSettings(
         preferred_suppliers=tuple(args.preferred_supplier),
         excluded_suppliers=tuple(args.exclude_supplier),
+        preferred_brands=tuple(args.preferred_brand),
+        excluded_brands=tuple(args.exclude_brand),
         in_stock_only=args.in_stock_only,
         top_n=args.top_n,
         min_description_score=args.min_description_score,
@@ -1232,6 +1385,18 @@ def main() -> None:
         print("Available suppliers:")
         for supplier in suppliers:
             print(f"  - {supplier}")
+        return
+
+    if args.list_brands:
+        brands = get_available_brands(args.inventory)
+
+        if not brands:
+            print("No Brand column or brand values were found.")
+            return
+
+        print("Available brands:")
+        for brand in brands:
+            print(f"  - {brand}")
         return
 
     if not args.customer:
