@@ -1502,7 +1502,13 @@ if "recommendation_bytes" in st.session_state:
             if column in preview_df.columns
         ]
 
-        result_preview = preview_df[preview_columns]
+        if len(preview_df) > 500:
+            st.caption(
+                f"Showing the first 500 of {len(preview_df):,} recommendation rows. "
+                "Download the Excel file for the complete results."
+            )
+
+        result_preview = preview_df[preview_columns].head(500)
 
         styled_preview = (
             result_preview.style
