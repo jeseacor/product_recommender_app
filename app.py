@@ -22,7 +22,7 @@ from main_runtime_parameters import (
 )
 
 
-APP_TITLE = "OPD Product Recommendation Tool"
+APP_TITLE = "OPD Product Matcher"
 INVENTORY_FILE = Path("data") / "inventory" / "rpt_reco_inventory.parquet"
 
 
@@ -82,7 +82,8 @@ st.markdown(
         /* Override only the main Streamlit title */
         [data-testid="stHeadingWithActionElements"] h1,
         [data-testid="stHeadingWithActionElements"] h1 span {{
-            color: var(--company-orange) !important;
+            /* color: var(--company-orange) !important; */
+            color: var(--company-medium-gray) !important;
             font-size: 2rem !important;
             border-bottom: none !important;
             padding-top: 12px !important;            
